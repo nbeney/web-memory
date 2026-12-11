@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Memory</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <h1>🃏 Memory 🧠</h1>
+
+    <section id="setup">
+      <h2>How many players?</h2>
+      <div id="playerCount"></div>
+      <h2>Board size</h2>
+      <div id="sizes"></div>
+      <button class="big" id="start">🎮 Start!</button>
+    </section>
+
+    <section id="game" class="hidden">
+      <div id="scores"></div>
+      <div id="turn"></div>
+      <div id="board"></div>
+      <button class="big opt" id="quit">🏠 Menu</button>
+    </section>
+
+    <section id="end" class="hidden">
+      <h2 id="result"></h2>
+      <button class="big" id="again">🔁 Play again</button>
+      <button class="big opt" id="menu">🏠 Menu</button>
+    </section>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@twemoji/api@latest/dist/twemoji.min.js" crossorigin="anonymous"></script>
+  <script>
+    const EMOJIS = [
+      "🐶","🐱","🐭","🐹","🐰","🦊","🐻","🐼","🐨","🐯","🦁","🐮","🐷","🐸","🐵","🐔",
+      "🐧","🦉","🦄","🐝","🦋","🐞","🐢","🐙","🐬","🐳","🦀","🐘","🦒","🍎","🍌","🍓"
+    ];
+    const SIZES = [
+      { label: "Small", cols: 4, rows: 3 },
+      { label: "Medium", cols: 4, rows: 4 },
+      { label: "Large", cols: 6, rows: 4 },
+    ];
+    const COLORS = ["#e53935", "#1e88e5"];
+
+    const $ = (id) => document.getElementById(id);
+    const parse = (el) => { if (window.twemoji) twemoji.parse(el); };
+    const show = (id) => ["setup", "game", "end"].forEach((s) => $(s).classList.toggle("hidden", s !== id));
+    const shuffle = (a) => {
+      a = a.slice();
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    };
+
+    let playerCount = 1, sizeIndex = 0;
+    let players = [], current = 0, moves = 0, pairsLeft = 0;
+    let open = [], locked = false;
+
+    function option(parent, text, selected, onclick) {
+      const b = document.createElement("button");
+      b.className = "big opt" + (selected ? " selected" : "");
+      b.textContent = text;
+      b.onclick = onclick;
+      parent.appendChild(b);
+    }
+
+    function renderSetup() {
+      $("playerCount").innerHTML = "";
+      option($("playerCount"), "👤 1 player", playerCount === 1, () => { playerCount = 1; renderSetup(); });
+      option($("playerCount"), "👥 2 players", playerCount === 2, () => { playerCount = 2; renderSetup(); });
+
+      $("sizes").innerHTML = "";
+      SIZES.forEach((s, i) =>
+        option($("sizes"), `${s.label} ${s.cols}×${s.rows}`, i === sizeIndex, () => { sizeIndex = i; renderSetup(); })
+      );
+      parse($("setup"));
+    }
+
+    function startGame() {
+      players = Array.from({ length: playerCount }, (_, i) => ({
+        name: `Player ${i + 1}`,
+        color: COLORS[i],
+        pairs: 0,
+      }));
+      current = 0;
+      moves = 0;
+      open = [];
+      locked = false;
+
+      const { cols, rows } = SIZES[sizeIndex];
+      pairsLeft = (cols * rows) / 2;
+      const deck = shuffle(EMOJIS).slice(0, pairsLeft);
+
+      const board = $("board");
+      board.innerHTML = "";
+      board.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+      board.style.maxWidth = `${cols * 110}px`;
+      shuffle([...deck, ...deck]).forEach((emoji) => {
+        const c = document.createElement("button");
+        c.className = "card";
+        c.textContent = "❓";
+        c.dataset.emoji = emoji;
+        c.onclick = () => flip(c);
+        board.appendChild(c);
+      });
+      parse(board);
+      renderStatus();
+      show("game");
+    }
+
+    function renderStatus() {
+      $("scores").innerHTML = "";
+      players.forEach((p, i) => {
+        const d = document.createElement("div");
+        d.className = "player" + (players.length > 1 && i === current ? " active" : "");
+        d.style.setProperty("--c", p.color);
+        d.textContent = `${p.name}: ${p.pairs}`;
+        $("scores").appendChild(d);
+      });
+      $("turn").textContent = players.length === 1 ? `Moves: ${moves}` : `👉 ${players[current].name}, your turn!`;
+      parse($("game"));
+    }
+
+    function setFace(card, faceUp) {
+      card.textContent = faceUp ? card.dataset.emoji : "❓";
+      card.classList.toggle("open", faceUp);
+      parse(card);
+    }
+
+    function flip(card) {
+      if (locked || open.includes(card) || card.classList.contains("matched")) return;
+      setFace(card, true);
+      open.push(card);
+      if (open.length < 2) return;
+
+      moves++;
+      locked = true;
+      const [a, b] = open;
+      const match = a.dataset.emoji === b.dataset.emoji;
+      setTimeout(() => {
+        if (match) {
+          [a, b].forEach((c) => {
+            c.classList.remove("open");
+            c.classList.add("matched");
+            c.style.setProperty("--c", players[current].color + "55");
+          });
+          players[current].pairs++;
+          pairsLeft--;
+        } else {
+          setFace(a, false);
+          setFace(b, false);
+          current = (current + 1) % players.length;
+        }
+        open = [];
+        locked = false;
+        renderStatus();
+        if (pairsLeft === 0) finish();
+      }, match ? 600 : 1100);
+    }
+
+    function finish() {
+      let text;
+      if (players.length === 1) {
+        text = `🎉 Well done! You needed ${moves} moves.`;
+      } else {
+        const [p, q] = players;
+        text = p.pairs === q.pairs ? `🤝 It's a tie, ${p.pairs} pairs each!`
+          : `🏆 ${(p.pairs > q.pairs ? p : q).name} wins, ${Math.max(p.pairs, q.pairs)} to ${Math.min(p.pairs, q.pairs)}!`;
+      }
+      $("result").textContent = text;
+      show("end");
+      parse($("end"));
+    }
+
+    $("start").onclick = startGame;
+    $("again").onclick = startGame;
+    $("menu").onclick = () => show("setup");
+    $("quit").onclick = () => show("setup");
+
+    renderSetup();
+    parse(document.body);
+  </script>
+</body>
+</html>
